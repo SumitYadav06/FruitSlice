@@ -383,6 +383,14 @@ body.net-gated *{animation-play-state:paused !important}
       <button class="btn btn-ghost" id="btnUpdateLater" style="width:100%;max-width:430px;">Baad me / Later</button>
     </div>
 
+    <div class="screen hidden" id="exitScreen" style="background:linear-gradient(180deg,#0d2818,#071a10);z-index:30;justify-content:center;">
+      <div style="font-size:52px;line-height:1;">🚪</div>
+      <h2 class="screen-head" data-i18n="exitAppTitle">Exit Fruit Slice?</h2>
+      <p class="sub" data-i18n="exitAppText">Close the app?</p>
+      <button class="btn btn-play" id="btnExitApp" style="width:100%;max-width:430px;margin-bottom:12px;">🚪 <span data-i18n="exitWord">Exit</span></button>
+      <button class="btn btn-ghost" id="btnExitResume" style="width:100%;max-width:430px;">▶ <span data-i18n="resume">Resume</span></button>
+    </div>
+
 
   </div>
 </div>
@@ -551,7 +559,8 @@ var I18N = {
     knifeUnlocked: "Knife unlocked! 🔪", notEnoughCoins: "Not enough coins",
     dailyClaimed: "Daily reward claimed!", streakTxt: "🔥 {n} day streak",
     knifeDefault: "Default", knifeGolden: "Golden", knifeNeon: "Neon",
-    knifeIce: "Ice", knifeFire: "Fire"
+    knifeIce: "Ice", knifeFire: "Fire",
+    exitAppTitle: "Exit Fruit Slice?", exitAppText: "Close the app?", exitWord: "Exit"
   },
   hi: {
     tagline: "उंगली घुमाकर फल काटो। बम से बचो!",
@@ -583,7 +592,8 @@ var I18N = {
     knifeUnlocked: "चाकू अनलॉक हो गया! 🔪", notEnoughCoins: "सिक्के कम हैं",
     dailyClaimed: "रोज़ का इनाम मिल गया!", streakTxt: "🔥 लगातार {n} दिन",
     knifeDefault: "साधारण", knifeGolden: "सुनहरा", knifeNeon: "नीऑन",
-    knifeIce: "बर्फ़ीला", knifeFire: "आग"
+    knifeIce: "बर्फ़ीला", knifeFire: "आग",
+    exitAppTitle: "Fruit Slice बंद करें?", exitAppText: "ऐप बंद करें?", exitWord: "बाहर जाएँ"
   }
 };
 var lang = "en";
@@ -1089,6 +1099,60 @@ function goHome(){
   /* Back on Home — the real banner belongs here, not during play. */
   if(window.UnityAdsNative) window.UnityAdsNative.showHomeBanner();
 }
+
+/* ================= Back button ================= */
+/* Android back button: the app must NEVER exit on one back press
+   (one press mid-run closed the whole app to the phone home screen
+   with no prompt). Native: Capacitor App backButton listener.
+   Web (Pages test site): a history pushState trap runs the same
+   logic instead of navigating away.
+   - Exit/update dialog open -> back closes it.
+   - Playing a run -> the pause screen IS the Exit/Resume dialog
+     (Resume / Home, same as the pause button).
+   - Paused -> back resumes the run.
+   - Game-over screen -> back goes Home.
+   - Home screen -> Exit/Resume dialog (Exit = close the app).
+   - Net-gate overlay showing -> ignore (the gate must stay). */
+var webExitAllowed = false;
+function exitApp(){
+  var capApp=(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) || null;
+  if(capApp && capApp.exitApp){ capApp.exitApp(); return; }
+  /* Web fallback: allow the trapped history entry to be left. */
+  webExitAllowed=true;
+  history.back();
+}
+function handleBackButton(){
+  var gate=document.getElementById("netGate");
+  if(gate && gate.classList.contains("show")) return;
+  var exitEl=document.getElementById("exitScreen");
+  if(exitEl && !exitEl.classList.contains("hidden")){ exitEl.classList.add("hidden"); return; }
+  var upd=document.getElementById("updateScreen");
+  if(upd && !upd.classList.contains("hidden")){ upd.classList.add("hidden"); return; }
+  if(MODE==="paused"){ resumeGame(); return; }
+  if(MODE==="playing"){ pauseGame(); return; }
+  if(MODE==="over"){ goHome(); return; }
+  /* MODE === "home" */
+  if(exitEl) exitEl.classList.remove("hidden");
+}
+bind("btnExitApp", function(){ sfxClick(); document.getElementById("exitScreen").classList.add("hidden"); exitApp(); });
+bind("btnExitResume", function(){ sfxClick(); document.getElementById("exitScreen").classList.add("hidden"); });
+(function(){
+  var capApp=(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) || null;
+  if(capApp && capApp.addListener){ capApp.addListener("backButton", function(){ handleBackButton(); }); return; }
+  /* Web fallback: trap one history entry on boot. A back press pops
+     it and runs the same logic, then re-pushes the trap — the page
+     never navigates away unless the user confirmed Exit
+     (webExitAllowed). */
+  try{
+    history.pushState({fruitsliceTrap:1}, "");
+    window.addEventListener("popstate", function(){
+      if(webExitAllowed) return;
+      handleBackButton();
+      try{ history.pushState({fruitsliceTrap:1}, ""); }catch(e){}
+    });
+  }catch(e){}
+})();
+
 function updateHUD(){
   document.getElementById("hudScore").textContent = score;
   document.getElementById("hudWave").textContent = wave;
