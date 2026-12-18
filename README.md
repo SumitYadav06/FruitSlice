@@ -1,5 +1,16 @@
 # Fruit Slice
 
+## What's new — Pro pack (2026-12-18)
+
+- **Power fruit**: ❄️ freeze fruit slows time for 3.5s, ⭐ star fruit gives 2x score for 8s (HUD chip shows the countdown)
+- **Daily missions**: slice 60 fruits / 5+ combo / 250 score in a day — +50 coins each
+- **Game feel**: haptic vibration on slice/combo/bomb, hit-stop on 5+ combos, score pop animation, live "New Best" celebration mid-run
+- **Game-over stats**: coins earned, wave reached and accuracy added
+- Fruit size now scales on small phones; Hard mode lives HUD fixed (3 hearts)
+- Interstitial now after every 3rd game over (never in the first 2 games); banner + rewarded unchanged
+- CI now also publishes the signed APK to the GitHub Release `latest`:
+  https://github.com/SumitYadav06/FruitSlice/releases/download/latest/FruitSlice.apk
+
 Swipe to slice fruit — waves, Fruit Frenzy, combos, ads-only, free game
 
 **Package (Android application ID):** `com.fruitslice.game`
