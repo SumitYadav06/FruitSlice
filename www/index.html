@@ -188,6 +188,17 @@
   .toggle-btn .state.off{color:#ff8a75;}
 
   .native-ads .screen{padding-bottom:70px;}
+  /* Pro pack: power-up chip, score pop, missions */
+  #hudPower{background:rgba(20,60,90,.8);color:#bfeaff;border-color:rgba(140,220,255,.5);}
+  #hudScore.pop{animation:scorePop .28s ease;}
+  @keyframes scorePop{40%{transform:scale(1.35);}}
+  .mission-row{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px dashed rgba(255,255,255,.1);font-weight:700;font-size:14px;}
+  .mission-row:last-child{border-bottom:none;}
+  .mission-row .m-ic{font-size:20px;}
+  .mission-row .m-txt{flex:1;text-align:left;}
+  .mission-row .m-prog{color:#ffd76a;font-weight:900;white-space:nowrap;}
+  .mission-row.done .m-txt{color:#8bf36a;}
+  .howto.four{grid-template-columns:1fr 1fr 1fr 1fr;}
 
 
   /* Pause overlay */
@@ -288,6 +299,7 @@ body.net-gated *{animation-play-state:paused !important}
       <div class="hud-chip"><small data-i18n="score">Score</small><span id="hudScore">0</span></div>
       <div class="hud-chip"><small data-i18n="wave">Wave</small><span id="hudWave">1</span></div>
       <div class="hud-chip hidden" id="hudTimer">⏱ <span id="hudTime">60</span></div>
+      <div class="hud-chip hidden" id="hudPower"></div>
       <div class="hud-chip" id="hudLives" aria-label="Lives"></div>
       <div class="hud-spacer"></div>
       <button class="icon-btn" id="btnSoundHud" aria-label="Sound">🔊</button>
@@ -304,10 +316,11 @@ body.net-gated *{animation-play-state:paused !important}
       <p class="tagline" data-i18n="tagline">Swipe to slice the fruit. Dodge the bombs!</p>
       <img class="art-img" id="splashArt" alt="Fruit Slice splash art" />
 
-      <div class="card howto" style="background:transparent;border:none;padding:0;">
+      <div class="card howto four" style="background:transparent;border:none;padding:0;">
         <div><span class="ic">👆</span><span data-i18n="h1">Swipe to slice</span><small data-i18n="h1s">finger or mouse</small></div>
         <div><span class="ic">💣</span><span data-i18n="h2">Avoid bombs</span><small data-i18n="h2s">one hit = game over</small></div>
         <div><span class="ic">🍍</span><span data-i18n="h3">Slice 3+ together</span><small data-i18n="h3s">combo bonus points</small></div>
+        <div><span class="ic">❄️⭐</span><span data-i18n="h4">Power fruit</span><small data-i18n="h4s">freeze time / 2x score</small></div>
       </div>
 
       <div class="mode-row" role="group" aria-label="Game mode">
@@ -333,6 +346,12 @@ body.net-gated *{animation-play-state:paused !important}
           <button class="btn btn-green" id="btnDailyClaim" style="font-size:16px;padding:11px 24px;">Claim</button>
           <button class="btn btn-ghost" id="btnDailyDouble">🎥 <span data-i18n="doubleAd">Double with Ad</span></button>
         </div>
+      </div>
+
+      <!-- DAILY MISSIONS -->
+      <div class="card" id="missionCard" style="margin-bottom:14px;">
+        <div class="shop-head"><span>🎯 <span data-i18n="missionsTitle">Daily Missions</span></span><span class="coin-chip">🪙 <b>+150</b></span></div>
+        <div id="missionList"></div>
       </div>
 
       <!-- KNIFE SHOP -->
@@ -369,6 +388,11 @@ body.net-gated *{animation-play-state:paused !important}
         <div class="stat"><b id="finalScore">0</b><span data-i18n="score">Score</span></div>
         <div class="stat"><b id="finalSliced">0</b><span data-i18n="sliced">Fruit Sliced</span></div>
         <div class="stat"><b id="finalCombo">0</b><span data-i18n="bestCombo">Best Combo</span></div>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><b id="finalCoins">0</b><span data-i18n="coinsEarned">Coins Earned</span></div>
+        <div class="stat"><b id="finalWave">1</b><span data-i18n="waveReached">Wave Reached</span></div>
+        <div class="stat"><b id="finalAcc">0%</b><span data-i18n="accuracy">Accuracy</span></div>
       </div>
       <button class="btn btn-play" id="btnAgain">↻ <span data-i18n="playAgain">PLAY AGAIN</span></button>
       <button class="btn btn-green hidden" id="btnContinue" style="width:100%;max-width:430px;margin-bottom:12px;">▶ <span data-i18n="continueAd">Continue — Watch Ad</span></button>
@@ -484,7 +508,8 @@ function saveSave(){
       knife: knife,
       unlocked: unlocked,
       knifeAds: knifeAds,
-      daily: daily
+      daily: daily,
+      missions: missions
     }));
   } catch (e) { /* storage unavailable (private mode etc.) — game still works */ }
 }
@@ -514,6 +539,49 @@ var unlocked = {};                /* id -> true (default is always owned) */
 var knifeAds = {};                /* id -> {count, lastDay:"YYYY-MM-DD"} */
 var daily = { lastClaim:"", streak:0 };
 var coinsDirty = false, lastCoinSaveAt = 0;
+/* Daily missions (pro pack): 3 goals/day, +50 coins each, reset daily. */
+var missions = { day:"", sliced:0, bestCombo:0, bestScore:0, claimed:{} };
+function missionDefs(){
+  return [
+    { id:"slice", ic:"🍉", target:60, cur:missions.sliced, txt:t("mSlice").replace("{n}","60") },
+    { id:"combo", ic:"🔥", target:5, cur:missions.bestCombo, txt:t("mCombo").replace("{n}","5") },
+    { id:"score", ic:"🏆", target:250, cur:missions.bestScore, txt:t("mScore").replace("{n}","250") }
+  ];
+}
+function missionResetIfNeeded(){
+  if (missions.day !== todayStr()){
+    missions = { day: todayStr(), sliced:0, bestCombo:0, bestScore:0, claimed:{} };
+  }
+}
+function missionProgress(kind, val){
+  missionResetIfNeeded();
+  if (kind === "sliced") missions.sliced += val;
+  if (kind === "combo") missions.bestCombo = Math.max(missions.bestCombo, val);
+  if (kind === "score") missions.bestScore = Math.max(missions.bestScore, val);
+  var defs = missionDefs();
+  for (var i=0;i<defs.length;i++){
+    var d = defs[i];
+    if (d.cur >= d.target && !missions.claimed[d.id]){
+      missions.claimed[d.id] = true;
+      coins += 50; coinsDirty = true;
+      showToast(t("missionDone"));
+      sfxWin();
+    }
+  }
+}
+function renderMissions(){
+  var el = document.getElementById("missionList");
+  if (!el) return;
+  missionResetIfNeeded();
+  var defs = missionDefs(), html = "";
+  for (var i=0;i<defs.length;i++){
+    var d = defs[i], done = d.cur >= d.target;
+    html += '<div class="mission-row' + (done ? " done" : "") + '"><span class="m-ic">' + d.ic + '</span>'
+      + '<span class="m-txt">' + d.txt + '</span>'
+      + '<span class="m-prog">' + (done ? "✓ +50 🪙" : Math.min(d.cur, d.target) + "/" + d.target) + '</span></div>';
+  }
+  el.innerHTML = html;
+}
 function dateStr(d){
   var m = d.getMonth() + 1, day = d.getDate();
   return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
@@ -560,7 +628,13 @@ var I18N = {
     dailyClaimed: "Daily reward claimed!", streakTxt: "🔥 {n} day streak",
     knifeDefault: "Default", knifeGolden: "Golden", knifeNeon: "Neon",
     knifeIce: "Ice", knifeFire: "Fire",
-    exitAppTitle: "Exit Fruit Slice?", exitAppText: "Close the app?", exitWord: "Exit"
+    exitAppTitle: "Exit Fruit Slice?", exitAppText: "Close the app?", exitWord: "Exit",
+    h4: "Power fruit", h4s: "freeze time / 2x score",
+    missionsTitle: "Daily Missions", coinsEarned: "Coins Earned",
+    waveReached: "Wave Reached", accuracy: "Accuracy",
+    freezeTxt: "FREEZE! ❄️", doubleTxt: "2x SCORE! ⭐",
+    missionDone: "Mission complete! +50 🪙",
+    mSlice: "Slice {n} fruits today", mCombo: "Make a {n}+ combo today", mScore: "Score {n} in one game today"
   },
   hi: {
     tagline: "उंगली घुमाकर फल काटो। बम से बचो!",
@@ -593,7 +667,13 @@ var I18N = {
     dailyClaimed: "रोज़ का इनाम मिल गया!", streakTxt: "🔥 लगातार {n} दिन",
     knifeDefault: "साधारण", knifeGolden: "सुनहरा", knifeNeon: "नीऑन",
     knifeIce: "बर्फ़ीला", knifeFire: "आग",
-    exitAppTitle: "Fruit Slice बंद करें?", exitAppText: "ऐप बंद करें?", exitWord: "बाहर जाएँ"
+    exitAppTitle: "Fruit Slice बंद करें?", exitAppText: "ऐप बंद करें?", exitWord: "बाहर जाएँ",
+    h4: "पावर फल", h4s: "समय रुके / 2x स्कोर",
+    missionsTitle: "रोज़ के मिशन", coinsEarned: "कमाए सिक्के",
+    waveReached: "वेव तक पहुँचे", accuracy: "सटीकता",
+    freezeTxt: "समय रुका! ❄️", doubleTxt: "2x स्कोर! ⭐",
+    missionDone: "मिशन पूरा! +50 🪙",
+    mSlice: "आज {n} फल काटो", mCombo: "आज {n}+ कॉम्बो बनाओ", mScore: "आज एक खेल में {n} स्कोर करो"
   }
 };
 var lang = "en";
@@ -806,7 +886,9 @@ var FRUITS = [
   { name:"peach",      r:36, pts:9,  out:"#ff9e7a", out2:"#e86a4a", in:"#ffd9a0", inEdge:"#ffe9c9", seed:null },
   { name:"plum",       r:33, pts:8,  out:"#7a3fd1", out2:"#4a1e8a", in:"#c98bf0", inEdge:"#e8ccff", seed:"#3a1a5a" },
   { name:"pear",       r:37, pts:9,  out:"#8bc34a", out2:"#558b2f", in:"#e8f5c9", inEdge:"#f5ffdd", seed:"#5a3a1a" },
-  { name:"golden",     r:38, pts:25, out:"#ffe259", out2:"#f5a623", in:"#fff7ae", inEdge:"#ffffff", seed:null, golden:true }
+  { name:"golden",     r:38, pts:25, out:"#ffe259", out2:"#f5a623", in:"#fff7ae", inEdge:"#ffffff", seed:null, golden:true },
+  { name:"freeze",     r:34, pts:15, out:"#aee6ff", out2:"#3d9be9", in:"#e8f8ff", inEdge:"#ffffff", seed:null, power:"freeze" },
+  { name:"star",       r:34, pts:15, out:"#ffd23e", out2:"#ff8a00", in:"#fff3ae", inEdge:"#ffffff", seed:null, power:"double" }
 ];
 
 /* ---------------- Game state ---------------- */
@@ -819,6 +901,9 @@ var comboCount = 0, comboTimer = 0, runBestCombo = 0;
 var shake = 0, flashRed = 0, gamesPlayed = 0, gameRun = 0;
 var continuedThisRun = false; /* one rewarded Continue per run, no farming */
 var blade = []; /* recent pointer points {x,y,t} */
+var freezeUntil = 0, doubleUntil = 0; /* power-up timers (performance.now ms) */
+var runCoins = 0, runSpawned = 0, hitStop = 0, bestChaseShown = false;
+function vibrate(ms){ try{ if (navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
 var pointerDown = false;
 
 function rand(a,b){ return a + Math.random()*(b-a); }
@@ -827,7 +912,7 @@ function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
 function newFruit(x, vx, vy, def, isBomb){
   return {
     x:x, y:H + 60, vx:vx, vy:vy, rot:rand(0, Math.PI*2), vr:rand(-1.6,1.6),
-    r:def ? def.r : 30, def:def, bomb:!!isBomb, sliced:false, missed:false,
+    r:(def ? def.r : 30) * Math.max(0.78, Math.min(1, W/430)), def:def, bomb:!!isBomb, sliced:false, missed:false,
     wob:rand(0, Math.PI*2)
   };
 }
@@ -855,14 +940,19 @@ function spawnOne(){
   else if (gameMode !== "zen") bombChance = wave < 3 ? 0 : Math.min(0.03 + wave * 0.01, 0.20);
   if (roll < bombChance){
     fruits.push(newFruit(x, vx, vy, null, true));
-  } else if (roll > 0.975){
-    fruits.push(newFruit(x, vx, vy, FRUITS[FRUITS.length-1], false)); /* golden */
+  } else if (roll > 0.988){
+    fruits.push(newFruit(x, vx, vy, FRUITS[FRUITS.length-2], false)); /* freeze */
+  } else if (roll > 0.976){
+    fruits.push(newFruit(x, vx, vy, FRUITS[FRUITS.length-1], false)); /* star 2x */
+  } else if (roll > 0.951){
+    fruits.push(newFruit(x, vx, vy, FRUITS[FRUITS.length-3], false)); /* golden */
   } else {
-    var def = pick(FRUITS.slice(0, FRUITS.length-1));
+    var def = pick(FRUITS.slice(0, FRUITS.length-3));
     if (def.speed) vy *= def.speed;
     fruits.push(newFruit(x, vx, vy, def, false));
   }
   waveFruitLeft--;
+  runSpawned++;
 }
 
 /* ---------------- Slicing ---------------- */
@@ -912,11 +1002,28 @@ function sliceFruit(f, ang){
 
   comboCount++; comboTimer = 0.7;
   if (comboCount > runBestCombo) runBestCombo = comboCount;
-  var pts = f.def.pts;
+  var nowMs = performance.now();
+  if (f.def && f.def.power === "freeze"){
+    freezeUntil = nowMs + 3500;
+    showWaveBanner(t("freezeTxt")); vibrate(60);
+  } else if (f.def && f.def.power === "double"){
+    doubleUntil = nowMs + 8000;
+    showWaveBanner(t("doubleTxt")); vibrate(60);
+  }
+  var pts = f.def.pts * (nowMs < doubleUntil ? 2 : 1);
   score += pts; slicedCount++;
   /* Economy: +1 coin per fruit, golden fruit +10 coins. */
   var coinGain = (f.def && f.def.golden) ? 10 : 1;
-  coins += coinGain; coinsDirty = true;
+  coins += coinGain; runCoins += coinGain; coinsDirty = true;
+  missionProgress("sliced", 1);
+  vibrate(12);
+  var chaseBest = (gameMode === "zen" ? bestZen : bestScore);
+  if (!bestChaseShown && chaseBest > 0 && score > chaseBest){
+    bestChaseShown = true;
+    showToast(t("newBest")); sfxWin();
+  }
+  var hs = document.getElementById("hudScore");
+  if (hs){ hs.classList.remove("pop"); void hs.offsetWidth; hs.classList.add("pop"); }
   addFloater(f.x, f.y - f.r - 6, "+" + pts, "#ffd76a", 20);
   if (f.def && f.def.golden) addFloater(f.x, f.y - f.r - 34, "+10 🪙", "#ffd76a", 22);
   /* Equipped knife skin leaves its own coloured sparks on a slice. */
@@ -932,7 +1039,7 @@ function sliceFruit(f, ang){
   updateHUD();
 }
 function explode(f){
-  shake = 16; flashRed = 0.55;
+  shake = 16; flashRed = 0.55; vibrate([80,40,120]);
   for (var i=0;i<30 && particles.length < 340;i++){
     var a = rand(0, Math.PI*2), sp = rand(60, 380);
     particles.push({ x:f.x, y:f.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
@@ -978,6 +1085,7 @@ function startGame(){
   score = 0; slicedCount = 0; lives = (gameMode === "hard" ? 3 : 5); wave = 1; zenTimeLeft = 60;
   comboCount = 0; comboTimer = 0; runBestCombo = 0;
   elapsed = 0; shake = 0; flashRed = 0;
+  freezeUntil = 0; doubleUntil = 0; runCoins = 0; runSpawned = 0; hitStop = 0; bestChaseShown = false;
   MODE = "playing";
   launchWave();
   updateHUD();
@@ -1004,6 +1112,12 @@ function endGame(reason){
   document.getElementById("finalScore").textContent = score;
   document.getElementById("finalSliced").textContent = slicedCount;
   document.getElementById("finalCombo").textContent = runBestCombo;
+  document.getElementById("finalCoins").textContent = runCoins;
+  document.getElementById("finalWave").textContent = wave;
+  document.getElementById("finalAcc").textContent = (runSpawned > 0 ? Math.min(100, Math.round(slicedCount / runSpawned * 100)) : 0) + "%";
+  missionProgress("combo", runBestCombo);
+  missionProgress("score", score);
+  saveSave();
   var wa = document.getElementById("winArt");
   if (wa){ wa.classList.toggle("hidden", !isBest); if (isBest){ wa.src = "assets/win.jpg"; sfxWin(); } }
   var stars = score >= 300 ? 3 : score >= 150 ? 2 : score >= 50 ? 1 : 0;
@@ -1015,8 +1129,8 @@ function endGame(reason){
      screen, and only when the player taps it. */
   var cb = document.getElementById("btnContinue");
   if (cb) cb.classList.toggle("hidden", continuedThisRun);
-  /* Ad break after every 5th game over */
-  if (gamesPlayed % 5 === 0){
+  /* Ad break after every 3rd game over (never in first 2 games) */
+  if (gamesPlayed >= 3 && gamesPlayed % 3 === 0){
     showAdBreak(function(){ MODE = "over"; showScreen("over"); });
   } else {
     showScreen("over");
@@ -1157,7 +1271,8 @@ function updateHUD(){
   document.getElementById("hudScore").textContent = score;
   document.getElementById("hudWave").textContent = wave;
   var h = "";
-  for (var i=0;i<5;i++) h += '<span class="' + (i < lives ? "" : "lost") + '">🍓</span>';
+  var maxLives = (gameMode === "hard" ? 3 : 5);
+  for (var i=0;i<maxLives;i++) h += '<span class="' + (i < lives ? "" : "lost") + '">🍓</span>';
   document.getElementById("hudLives").innerHTML = h;
   document.getElementById("btnSoundHud").textContent = soundOn ? "🔊" : "🔇";
 }
@@ -1165,6 +1280,16 @@ function updateHUD(){
 /* ---------------- Update ---------------- */
 var GRAV = 1500;
 function update(dt){
+  var nowMs2 = performance.now();
+  if (MODE === "playing" && nowMs2 < freezeUntil) dt *= 0.35; /* freeze power-up */
+  var hp = document.getElementById("hudPower");
+  if (hp && MODE === "playing"){
+    var ptxt = "";
+    if (nowMs2 < freezeUntil) ptxt = "❄️ " + Math.ceil((freezeUntil - nowMs2)/1000);
+    else if (nowMs2 < doubleUntil) ptxt = "⭐ 2x " + Math.ceil((doubleUntil - nowMs2)/1000);
+    if (hp.textContent !== ptxt) hp.textContent = ptxt;
+    hp.classList.toggle("hidden", !ptxt);
+  } else if (hp) hp.classList.add("hidden");
   elapsed += dt;
   /* Coins earned mid-run are saved at most once every 8s, so a
      crash or a force-close does not wipe a whole run's coins. */
@@ -1190,7 +1315,8 @@ function update(dt){
         score += bonus;
         /* Economy: finished combo also pays +1 coin per fruit in it. */
         var coinBonus = comboCount;
-        coins += coinBonus; coinsDirty = true;
+        coins += coinBonus; runCoins += coinBonus; coinsDirty = true;
+        if (comboCount >= 5){ hitStop = 0.09; vibrate([30,30,50]); } else vibrate(25);
         addFloater(W/2, H*0.3, t("combo") + " x" + comboCount + "  +" + bonus, "#8bf36a", 30);
         addFloater(W/2, H*0.3 + 34, "+" + coinBonus + " 🪙", "#ffd76a", 22);
         sfxCombo(comboCount);
@@ -1299,7 +1425,7 @@ function spawnFrenzy(){
   var margin = 60;
   var x = rand(margin, Math.max(margin+1, W - margin));
   var vx = rand(-40,40) + (W/2 - x) * 0.2;
-  var f = newFruit(x, vx, -rand(H*1.20, H*1.40), pick(FRUITS.slice(0, FRUITS.length-1)), false);
+  var f = newFruit(x, vx, -rand(H*1.20, H*1.40), pick(FRUITS.slice(0, FRUITS.length-3)), false);
   fruits.push(f);
 }
 
@@ -1402,6 +1528,13 @@ function drawFruitBody(f){
   var d = f.def, r = f.r;
   ctx.save();
   ctx.translate(f.x, f.y);
+  if (d.power){
+    var pp = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+    ctx.globalAlpha = 0.35 + pp * 0.4;
+    ctx.fillStyle = d.power === "freeze" ? "#7fd4ff" : "#ffd23e";
+    ctx.beginPath(); ctx.arc(0, 0, r + 7 + pp * 4, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   if (d.golden){
     var pulse = 0.5 + 0.5 * Math.sin(performance.now() / 180);
     ctx.globalAlpha = 0.35 + pulse * 0.4;
@@ -1542,11 +1675,11 @@ function drawFruitBody(f){
   ctx.beginPath();
   ctx.ellipse(-r*0.36, -r*0.44, r*0.17, r*0.10, -0.6, 0, Math.PI*2);
   ctx.fill();
-  if (d.golden){
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.font = "bold " + Math.round(r*0.5) + "px sans-serif";
+  if (d.golden || d.power){
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    ctx.font = "bold " + Math.round(r*0.55) + "px sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("★", 0, 2);
+    ctx.fillText(d.power === "freeze" ? "❄" : "★", 0, 2);
   }
   ctx.restore();
 }
@@ -1795,7 +1928,8 @@ function loop(ts){
   requestAnimationFrame(loop);
   var dt = Math.min(0.033, (ts - lastTime) / 1000 || 0.016);
   lastTime = ts;
-  if (MODE !== "paused") update(dt);
+  if (hitStop > 0){ hitStop -= dt; }
+  else if (MODE !== "paused") update(dt);
   draw();
 }
 
@@ -1840,7 +1974,7 @@ setInterval(function(){
   if (MODE === "home" && fruits.length < 3 && Math.random() < 0.6){
     var margin = 60;
     var x = rand(margin, Math.max(margin+1, W - margin));
-    var f = newFruit(x, rand(-30,30), -rand(H*0.95, H*1.15), pick(FRUITS.slice(0, FRUITS.length-1)), false);
+    var f = newFruit(x, rand(-30,30), -rand(H*0.95, H*1.15), pick(FRUITS.slice(0, FRUITS.length-3)), false);
     f.y = H + 60;
     fruits.push(f);
   }
@@ -1972,6 +2106,7 @@ function refreshEconomyUI(){
   if (sc) sc.textContent = coins.toLocaleString("en-IN");
   renderShop();
   refreshDailyUI();
+  renderMissions();
 }
 function unlockWithCoins(id){
   var k = knifeById(id);
@@ -2080,6 +2215,13 @@ bind("btnDailyDouble", function(){ watchDailyDoubleAd(); });
     if (typeof d.knife === "string" && knifeById(d.knife)) knife = d.knife;
     if (d.unlocked && typeof d.unlocked === "object") unlocked = d.unlocked;
     if (d.knifeAds && typeof d.knifeAds === "object") knifeAds = d.knifeAds;
+    if (d.missions && typeof d.missions === "object"){
+      if (typeof d.missions.day === "string") missions.day = d.missions.day;
+      if (typeof d.missions.sliced === "number") missions.sliced = d.missions.sliced;
+      if (typeof d.missions.bestCombo === "number") missions.bestCombo = d.missions.bestCombo;
+      if (typeof d.missions.bestScore === "number") missions.bestScore = d.missions.bestScore;
+      if (d.missions.claimed && typeof d.missions.claimed === "object") missions.claimed = d.missions.claimed;
+    }
     if (d.daily && typeof d.daily === "object"){
       if (typeof d.daily.lastClaim === "string") daily.lastClaim = d.daily.lastClaim;
       if (typeof d.daily.streak === "number" && d.daily.streak >= 0) daily.streak = Math.floor(d.daily.streak);
